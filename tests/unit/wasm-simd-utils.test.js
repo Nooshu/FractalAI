@@ -10,6 +10,16 @@ import {
 } from '../../static/js/workers/wasm-simd-utils.js';
 import { CONFIG } from '../../static/js/core/config.js';
 
+function setNavigator(value) {
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return value;
+    },
+  });
+}
+
 describe('wasm-simd-utils', () => {
   let originalWebAssembly;
   let originalNavigator;
@@ -30,7 +40,7 @@ describe('wasm-simd-utils', () => {
 
   afterEach(() => {
     global.WebAssembly = originalWebAssembly;
-    global.navigator = originalNavigator;
+    setNavigator(originalNavigator);
     console.warn = originalConsoleWarn;
     console.log = originalConsoleLog;
     console.error = originalConsoleError;
@@ -56,10 +66,10 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent:
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(true);
     });
@@ -68,10 +78,10 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent:
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.212 Safari/537.36',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(false);
     });
@@ -80,9 +90,9 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:89.0) Gecko/20100101 Firefox/89.0',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(true);
     });
@@ -91,9 +101,9 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(false);
     });
@@ -102,10 +112,10 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent:
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Safari/605.1.15',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(true);
     });
@@ -114,10 +124,10 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent:
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Safari/605.1.15',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(false);
     });
@@ -126,9 +136,9 @@ describe('wasm-simd-utils', () => {
       global.WebAssembly = {
         validate: vi.fn(),
       };
-      global.navigator = {
+      setNavigator({
         userAgent: 'Unknown Browser',
-      };
+      });
 
       expect(supportsWasmSimd()).toBe(true);
     });
@@ -152,9 +162,9 @@ describe('wasm-simd-utils', () => {
     it('should return true if feature flag is enabled and SIMD is supported', () => {
       CONFIG.features.wasmSimd = true;
       global.WebAssembly = { validate: vi.fn() };
-      global.navigator = {
+      setNavigator({
         userAgent: 'Chrome/91.0.0.0',
-      };
+      });
 
       expect(canUseWasmSimd()).toBe(true);
     });
@@ -171,7 +181,7 @@ describe('wasm-simd-utils', () => {
     it('should return null when no WASM file is provided', async () => {
       CONFIG.features.wasmSimd = true;
       global.WebAssembly = { validate: vi.fn() };
-      global.navigator = { userAgent: 'Chrome/91.0.0.0' };
+      setNavigator({ userAgent: 'Chrome/91.0.0.0' });
 
       const result = await loadWasmModule();
       expect(result).toBeNull();
@@ -394,7 +404,7 @@ describe('wasm-simd-utils', () => {
     it('should log enabled status when available', () => {
       CONFIG.features.wasmSimd = true;
       global.WebAssembly = { validate: vi.fn() };
-      global.navigator = { userAgent: 'Chrome/91.0.0.0' };
+      setNavigator({ userAgent: 'Chrome/91.0.0.0' });
       global.import = { meta: { env: { DEV: true } } };
 
       logWasmSimdStatus();
@@ -415,7 +425,7 @@ describe('wasm-simd-utils', () => {
     it('should respect DEV flag for logging', () => {
       CONFIG.features.wasmSimd = true;
       global.WebAssembly = { validate: vi.fn() };
-      global.navigator = { userAgent: 'Chrome/91.0.0.0' };
+      setNavigator({ userAgent: 'Chrome/91.0.0.0' });
 
       // Clear previous calls
       console.log.mockClear();

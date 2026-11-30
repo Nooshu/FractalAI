@@ -29,17 +29,14 @@ const mockElement = {
   className: '',
 };
 
-global.document = {
-  getElementById: vi.fn(() => mockElement),
-  createElement: vi.fn(() => mockElement),
-};
-
 describe('ui/presets.js', () => {
   let presetsModule;
 
   beforeEach(async () => {
     vi.clearAllMocks();
     mockFetch.mockClear();
+    vi.spyOn(document, 'getElementById').mockImplementation(() => mockElement);
+    vi.spyOn(document, 'createElement').mockImplementation(() => mockElement);
 
     // Import the module fresh for each test
     presetsModule = await import('../../static/js/ui/presets.js');
@@ -71,7 +68,7 @@ describe('ui/presets.js', () => {
       presetsModule.setupPresets(mockCallback);
 
       // Should attempt to get DOM elements
-      expect(global.document.getElementById).toHaveBeenCalled();
+      expect(document.getElementById).toHaveBeenCalled();
     });
   });
 
@@ -355,7 +352,7 @@ describe('ui/presets.js', () => {
       presetsModule.setupPresets(vi.fn());
 
       // Should set up loading indicator
-      expect(global.document.getElementById).toHaveBeenCalledWith('presets-grid');
+      expect(document.getElementById).toHaveBeenCalledWith('presets-grid');
     });
   });
 });
