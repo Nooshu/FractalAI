@@ -38,17 +38,6 @@ global.FileReader = vi.fn(() => ({
   onerror: null,
 }));
 
-global.document = {
-  getElementById: vi.fn(() => mockElement),
-  createElement: vi.fn(() => mockElement),
-  addEventListener: vi.fn(),
-  removeEventListener: vi.fn(),
-  body: {
-    appendChild: vi.fn(),
-    removeChild: vi.fn(),
-  },
-};
-
 global.window = {
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
@@ -62,6 +51,8 @@ describe('ui/exif-editor.js', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.spyOn(document, 'getElementById').mockImplementation(() => mockElement);
+    vi.spyOn(document, 'createElement').mockImplementation(() => mockElement);
 
     // Import the module fresh for each test
     exifEditorModule = await import('../../static/js/ui/exif-editor.js');
@@ -122,13 +113,13 @@ describe('ui/exif-editor.js', () => {
 
       exifEditorModule.setupExifEditor(mockGetCurrentFractalType, mockGetParams);
 
-      expect(global.document.getElementById).toHaveBeenCalled();
+      expect(document.getElementById).toHaveBeenCalled();
     });
   });
 
   describe('Error Handling', () => {
     it('should handle missing DOM elements gracefully', () => {
-      global.document.getElementById.mockReturnValue(null);
+      document.getElementById.mockReturnValue(null);
 
       const mockGetCurrentFractalType = vi.fn(() => 'mandelbrot');
       const mockGetParams = vi.fn(() => ({

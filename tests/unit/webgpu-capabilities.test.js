@@ -5,6 +5,16 @@ import {
   formatWebGPUCapabilities,
 } from '../../static/js/rendering/webgpu-capabilities.js';
 
+function setNavigator(value) {
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      return value;
+    },
+  });
+}
+
 describe('webgpu-capabilities', () => {
   let originalNavigator;
   let mockNavigator;
@@ -14,17 +24,17 @@ describe('webgpu-capabilities', () => {
     mockNavigator = {
       gpu: null,
     };
-    global.navigator = mockNavigator;
+    setNavigator(mockNavigator);
   });
 
   afterEach(() => {
-    global.navigator = originalNavigator;
+    setNavigator(originalNavigator);
     vi.clearAllMocks();
   });
 
   describe('detectWebGPUCapabilities', () => {
     it('should return null if navigator is undefined', () => {
-      global.navigator = undefined;
+      setNavigator(undefined);
       const result = detectWebGPUCapabilities();
       expect(result).toBeNull();
     });
@@ -50,7 +60,7 @@ describe('webgpu-capabilities', () => {
 
   describe('initWebGPU', () => {
     it('should return unsupported if navigator is undefined', async () => {
-      global.navigator = undefined;
+      setNavigator(undefined);
       const result = await initWebGPU();
 
       expect(result.supported).toBe(false);
