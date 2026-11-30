@@ -169,34 +169,36 @@ The built files will be in the `dist/` directory. The build process includes:
 
 ## Deployment
 
-### Cloudflare Workers (static assets)
+### Cloudflare Pages
 
-The live site is [fractals.fans](https://fractals.fans/). Git builds on Cloudflare run `npm run build`, then `npx wrangler deploy`. Wrangler publishes `./dist` and attaches the custom domains declared in `wrangler.toml`.
+The live site is [fractals.fans](https://fractals.fans/), served as static files from the Pages project `fractal-ai`. A push to `main` runs the Pages build and publishes `dist/`. There is no Worker in front of the site.
 
-#### Automatic deployment via Git
+`www.fractals.fans` 301-redirects to `https://fractals.fans/` via `_redirects`.
 
-1. Connect the repository in the Cloudflare dashboard (Workers & Pages → Create → connect Git).
-2. Configure the build:
-   - **Build command**: `npm run build` (do not prefix `npm install`; Cloudflare already runs `npm clean-install`)
-   - **Deploy command**: `npx wrangler deploy`
-3. Push to `main`. The deploy command reads `wrangler.toml` and publishes production.
+#### Build settings
 
-`www.fractals.fans` 301-redirects to `https://fractals.fans/` via `cloudflare/canonical-host.js`. Workers static assets only allow relative `_redirects`, so the hostname redirect lives in that Worker.
+The production environment sets `NODE_ENV=production`, which makes `npm clean-install` skip devDependencies. Vite is a devDependency, so the Pages build command is:
 
-#### Manual deployment via Wrangler CLI
+- **Build command**: `npm install --include=dev && npm run build`
+- **Build output directory**: `dist`
+- **Root directory**: `/`
+
+Do not set a deploy command of `npx wrangler deploy`. That publishes a Worker instead of the Pages static deployment.
+
+#### Manual deployment
 
 ```bash
 npx wrangler login
 npm run build
-npx wrangler deploy
+npx wrangler pages deploy dist --project-name fractal-ai --branch main
 ```
 
 #### Configuration files
 
-- `wrangler.toml` — Worker name, `./dist` assets, SPA fallback, and `fractals.fans` / `www.fractals.fans`
-- `cloudflare/canonical-host.js` — redirects `www` to the apex, then serves `./dist`
+- `wrangler.toml` — Pages project name and `./dist` output
 - `_headers` — response headers (copied into `dist/` during build)
 - `_redirects` — www → apex redirect (copied into `dist/` during build)
+- `_routes.json` — SPA routing for Pages (copied into `dist/` during build)
 
 ## Usage
 

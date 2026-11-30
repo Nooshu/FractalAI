@@ -1,25 +1,7 @@
-# Cloudflare Workers static assets.
-# Production builds run `npm run build`, then `npx wrangler deploy`.
-# The build writes the site to ./dist. Do not set pages_build_output_dir:
-# that makes Wrangler treat this as a Pages project and refuse `wrangler deploy`.
+# Cloudflare Pages
+# Git builds run `npm run build` and publish ./dist. Do not run `wrangler deploy`;
+# that targets Workers. Production deploy is the Pages project "fractal-ai".
 
-name = "fractalai"
-main = "cloudflare/canonical-host.js"
+name = "fractal-ai"
 compatibility_date = "2026-11-30"
-workers_dev = true
-
-[assets]
-directory = "./dist"
-binding = "ASSETS"
-not_found_handling = "single-page-application"
-# www redirects have to run before the static asset, which cannot match on hostname.
-run_worker_first = true
-
-# Zone DNS stays on Cloudflare. Wrangler creates these hostname records on deploy.
-[[routes]]
-pattern = "fractals.fans"
-custom_domain = true
-
-[[routes]]
-pattern = "www.fractals.fans"
-custom_domain = true
+pages_build_output_dir = "./dist"

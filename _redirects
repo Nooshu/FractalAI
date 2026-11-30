@@ -1,3 +1,4 @@
 # Source maps are disabled in production builds, so no redirect needed
-# www.fractals.fans is redirected by cloudflare/canonical-host.js.
-# Workers static assets only allow relative URLs in this file.
+
+# Send www to the apex domain
+https://www.fractals.fans/* https://fractals.fans/:splat 301

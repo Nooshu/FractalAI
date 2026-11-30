@@ -110,7 +110,7 @@ Before finishing a task, ensure relevant tests and lint checks pass.
 - **Branch names**: `feature/…`, `fix/…`, `docs/…`, `perf/…` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - **Commits**: Clear, descriptive messages focused on *why*. Only create commits when the user explicitly asks.
 - **PRs**: Include what changed and why; add screenshots/recordings for visual changes. Run `npm run check` (or `npm run check:all` for broader changes) before opening.
-- **Deployment**: Cloudflare Workers static assets. Build command `npm run build` (output `dist/`); deploy command `npx wrangler deploy`. Do not prefix the build with `npm install`. Do not set `pages_build_output_dir` — that makes `wrangler deploy` treat the project as Pages and fail. Custom domains live in `wrangler.toml`.
+- **Deployment**: Cloudflare Pages static site, project `fractal-ai`, output `dist/`. Production build command is `npm install --include=dev && npm run build` because the Pages env sets `NODE_ENV=production` and would otherwise skip Vite. Do not run `wrangler deploy`; that publishes a Worker. Custom domains are attached on the Pages project, not in `wrangler.toml`.
 
 ## Adding fractals
 
