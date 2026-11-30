@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { CONFIG } from '../../static/js/core/config.js';
 
 describe('CONFIG', () => {
+  it('should point the public site at fractals.fans', () => {
+    expect(CONFIG.site.url).toBe('https://fractals.fans');
+  });
+
   it('should have all required top-level properties', () => {
     expect(CONFIG).toHaveProperty('rendering');
     expect(CONFIG).toHaveProperty('canvas');

@@ -135,7 +135,7 @@ FractalAI includes extensive performance optimizations for smooth, responsive re
 
 If you use [nvm](https://github.com/nvm-sh/nvm), run `nvm use` to automatically switch to the correct Node.js version.
 
-> Note: **Cloudflare Pages (build image v3)** uses **Node.js 22** by default. This repo pins `22.16.0` in `.nvmrc` to keep local development and Pages builds consistent.
+> Note: This repo pins `22.16.0` in `.nvmrc`. Cloudflare's current build image may install a newer Node 22+ release; the app targets `node >= 22.16.0`.
 
 ## Installation
 
@@ -169,50 +169,34 @@ The built files will be in the `dist/` directory. The build process includes:
 
 ## Deployment
 
-### Cloudflare Pages (v3)
+### Cloudflare Workers (static assets)
 
-This project is configured for deployment on Cloudflare Pages using the v3 build system.
+The live site is [fractals.fans](https://fractals.fans/). Git builds on Cloudflare run `npm run build`, then `npx wrangler deploy`. Wrangler publishes `./dist` and attaches the custom domains declared in `wrangler.toml`.
 
-#### Automatic Deployment via Git
+#### Automatic deployment via Git
 
-1. Connect your repository to Cloudflare Pages:
-   - Go to [Cloudflare Dashboard](https://dash.cloudflare.com) → Pages
-   - Click "Create a project" → "Connect to Git"
-   - Select your Git provider and repository
+1. Connect the repository in the Cloudflare dashboard (Workers & Pages → Create → connect Git).
+2. Configure the build:
+   - **Build command**: `npm run build` (do not prefix `npm install`; Cloudflare already runs `npm clean-install`)
+   - **Deploy command**: `npx wrangler deploy`
+3. Push to `main`. The deploy command reads `wrangler.toml` and publishes production.
 
-2. Configure build settings:
-   - **Build command**: `npm run build` (⚠️ Do NOT use `npm install && npm run build` - Cloudflare Pages already runs `npm clean-install` automatically)
-   - **Build output directory**: `dist`
-   - **Root directory**: `/` (leave empty or use `/`)
-   - **Node version**: `22` (recommended to pin `22.16.0` to match `.nvmrc`)
+`www.fractals.fans` 301-redirects to `https://fractals.fans/` via `cloudflare/canonical-host.js`. Workers static assets only allow relative `_redirects`, so the hostname redirect lives in that Worker.
 
-3. Deploy! Cloudflare Pages will automatically build and deploy on every push to your main branch.
+#### Manual deployment via Wrangler CLI
 
-#### Manual Deployment via Wrangler CLI
+```bash
+npx wrangler login
+npm run build
+npx wrangler deploy
+```
 
-1. Install Wrangler CLI (if not already installed):
+#### Configuration files
 
-   ```bash
-   npm install -g wrangler
-   ```
-
-2. Build the project:
-
-   ```bash
-   npm run build
-   ```
-
-3. Deploy to Cloudflare Pages:
-   ```bash
-   wrangler pages deploy dist
-   ```
-
-#### Configuration Files
-
-- `_routes.json` - Handles SPA routing (automatically copied to `dist/` during build)
-- `wrangler.toml` - Cloudflare Pages configuration for local development
-
-The `_routes.json` file ensures that all routes are handled by the client-side application, which is essential for single-page applications.
+- `wrangler.toml` — Worker name, `./dist` assets, SPA fallback, and `fractals.fans` / `www.fractals.fans`
+- `cloudflare/canonical-host.js` — redirects `www` to the apex, then serves `./dist`
+- `_headers` — response headers (copied into `dist/` during build)
+- `_redirects` — www → apex redirect (copied into `dist/` during build)
 
 ## Usage
 

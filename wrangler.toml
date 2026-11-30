@@ -1,19 +1,25 @@
-# Cloudflare Pages configuration
-# This file is used for local development with Wrangler
-# For production deployment, configure via Cloudflare Dashboard or use:
-# wrangler pages deploy dist
-#
-# IMPORTANT: For Cloudflare Pages deployment, set these environment variables:
-# - NODE_ENV = "production" (for optimized build output)
-# - NPM_FLAGS = "--include=dev" (to install devDependencies needed for build)
-# These can be set in Cloudflare Pages Settings > Environment variables
+# Cloudflare Workers static assets.
+# Production builds run `npm run build`, then `npx wrangler deploy`.
+# The build writes the site to ./dist. Do not set pages_build_output_dir:
+# that makes Wrangler treat this as a Pages project and refuse `wrangler deploy`.
 
 name = "fractalai"
-compatibility_date = "2024-01-01"
+main = "cloudflare/canonical-host.js"
+compatibility_date = "2026-11-30"
+workers_dev = true
 
-# Cloudflare Pages build configuration
-pages_build_output_dir = "./dist"
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+# www redirects have to run before the static asset, which cannot match on hostname.
+run_worker_first = true
 
-[env.production]
-name = "fractalai"
+# Zone DNS stays on Cloudflare. Wrangler creates these hostname records on deploy.
+[[routes]]
+pattern = "fractals.fans"
+custom_domain = true
 
+[[routes]]
+pattern = "www.fractals.fans"
+custom_domain = true

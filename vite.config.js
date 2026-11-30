@@ -303,6 +303,11 @@ export default defineConfig({
         copyFileSync(resolve(__dirname, '_headers'), resolve(__dirname, 'dist', '_headers'));
         // Copy _redirects to dist directory for Cloudflare Pages
         copyFileSync(resolve(__dirname, '_redirects'), resolve(__dirname, 'dist', '_redirects'));
+        // Keep macOS metadata and VCS files out of the asset upload.
+        writeFileSync(
+          resolve(__dirname, 'dist', '.assetsignore'),
+          '**/.DS_Store\n**/node_modules\n**/.git\n'
+        );
         // Collect all assets for service worker pre-caching
         const distDir = resolve(__dirname, 'dist');
         let assetManifest = [];
@@ -323,6 +328,7 @@ export default defineConfig({
               } else if (entry.isFile()) {
                 // Skip service worker itself and source maps
                 if (
+                  !entry.name.startsWith('.') &&
                   !entry.name.endsWith('.map') &&
                   entry.name !== 'sw.js' &&
                   !entry.name.endsWith('.br')

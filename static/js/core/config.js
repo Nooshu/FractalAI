@@ -6,7 +6,7 @@
 export const CONFIG = {
   site: {
     // Base URL for the live site
-    url: 'https://fractals.world',
+    url: 'https://fractals.fans',
     // Social media links
     social: {
       github: {
