@@ -59,7 +59,7 @@
     "flatted": "3.5.0",
     "picomatch": "4.0.7",
     "js-yaml": "5.5.0",
-    "fast-uri": "4.2.3",
+    "fast-uri": "4.2.4",
     "micromatch": {
       "picomatch": "4.0.7"
     },
