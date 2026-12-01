@@ -1,10 +1,15 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Lévy Dragon curve
 // The Lévy Dragon is constructed using a recursive replacement pattern
 // similar to the Lévy C curve, but arranged as a dragon curve
 // It uses 45-degree turns instead of 90-degree turns, creating a different shape
 function generateLevyDragon(iterations) {
+  return resolvePolyline('levy-dragon', iterations, 0, () => generateLevyDragonJs(iterations));
+}
+
+export function generateLevyDragonJs(iterations) {
   // The Lévy dragon uses a recursive construction similar to Lévy C curve
   // Each line segment is replaced by two segments forming a right angle
   // but arranged in a dragon-like pattern with 45-degree turns

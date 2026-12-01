@@ -24,6 +24,16 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
+  },
+  preview: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
   },
   optimizeDeps: {
     include: ['synaptic'],
@@ -249,6 +259,25 @@ export default defineConfig({
   },
   plugins: [
     {
+      name: 'wasm-content-type',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url && req.url.split('?')[0].endsWith('.wasm')) {
+            res.setHeader('Content-Type', 'application/wasm');
+          }
+          next();
+        });
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url && req.url.split('?')[0].endsWith('.wasm')) {
+            res.setHeader('Content-Type', 'application/wasm');
+          }
+          next();
+        });
+      },
+    },
+    {
       name: 'exclude-cloudflare-files',
       enforce: 'pre', // Run before Vite's import analysis plugin
       load(id) {
@@ -296,20 +325,26 @@ export default defineConfig({
       closeBundle() {
         // Copy _routes.json to dist directory for Cloudflare Pages
         copyFileSync(
-          resolve(__dirname, '_routes.json'),
-          resolve(__dirname, 'dist', '_routes.json')
+          resolve(import.meta.dirname, '_routes.json'),
+          resolve(import.meta.dirname, 'dist', '_routes.json')
         );
         // Copy _headers to dist directory for Cloudflare Pages
-        copyFileSync(resolve(__dirname, '_headers'), resolve(__dirname, 'dist', '_headers'));
+        copyFileSync(
+          resolve(import.meta.dirname, '_headers'),
+          resolve(import.meta.dirname, 'dist', '_headers')
+        );
         // Copy _redirects to dist directory for Cloudflare Pages
-        copyFileSync(resolve(__dirname, '_redirects'), resolve(__dirname, 'dist', '_redirects'));
+        copyFileSync(
+          resolve(import.meta.dirname, '_redirects'),
+          resolve(import.meta.dirname, 'dist', '_redirects')
+        );
         // Keep macOS metadata and VCS files out of the asset upload.
         writeFileSync(
-          resolve(__dirname, 'dist', '.assetsignore'),
+          resolve(import.meta.dirname, 'dist', '.assetsignore'),
           '**/.DS_Store\n**/node_modules\n**/.git\n'
         );
         // Collect all assets for service worker pre-caching
-        const distDir = resolve(__dirname, 'dist');
+        const distDir = resolve(import.meta.dirname, 'dist');
         let assetManifest = [];
 
         // Helper to recursively collect files
@@ -362,8 +397,8 @@ export default defineConfig({
         }
 
         // Process and copy service worker with cache version and asset manifest
-        const swPath = resolve(__dirname, 'public', 'sw.js');
-        const swDest = resolve(__dirname, 'dist', 'sw.js');
+        const swPath = resolve(import.meta.dirname, 'public', 'sw.js');
+        const swDest = resolve(import.meta.dirname, 'dist', 'sw.js');
         try {
           // Generate cache version based on timestamp
           const cacheVersion = `v${Date.now()}`;
@@ -395,8 +430,8 @@ export default defineConfig({
         }
 
         // Copy static directory to dist for preset images and other static assets
-        const staticSrc = resolve(__dirname, 'static');
-        const staticDest = resolve(__dirname, 'dist', 'static');
+        const staticSrc = resolve(import.meta.dirname, 'static');
+        const staticDest = resolve(import.meta.dirname, 'dist', 'static');
         try {
           if (existsSync(staticSrc)) {
             cpSync(staticSrc, staticDest, { recursive: true });

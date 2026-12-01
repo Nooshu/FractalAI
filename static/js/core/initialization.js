@@ -23,6 +23,7 @@ import { appState } from './app-state.js';
 import { getWorkerCapabilities } from '../workers/feature-detection.js';
 import { logSharedArrayBufferStatus } from '../workers/shared-array-buffer-utils.js';
 import { logWasmSimdStatus } from '../workers/wasm-simd-utils.js';
+import { loadGeometryModule, setGeometryPoolGetter } from '../fractals/geometry/polyline-cache.js';
 import { detectWebGLCapabilities } from '../rendering/webgl-capabilities.js';
 import { CONFIG } from './config.js';
 import { LongTaskDetector } from '../performance/long-task-detector.js';
@@ -1091,14 +1092,25 @@ export async function init() {
     );
   }
 
+  // SharedArrayBuffer is only usable in a cross-origin-isolated document.
+  // The static flag stays off until that is true, including in dev once Vite
+  // sends COOP and COEP.
+  if (typeof crossOriginIsolated === 'boolean' && crossOriginIsolated) {
+    CONFIG.features.sharedArrayBuffer = true;
+  }
+
   // Log SharedArrayBuffer status if enabled
   if (CONFIG.features.sharedArrayBuffer) {
     logSharedArrayBufferStatus();
   }
 
-  // Log WASM SIMD status if enabled
+  setGeometryPoolGetter(() => appState.getWorkerPool());
+
+  // Log WASM SIMD status if enabled, and compile the geometry module before
+  // the first frame so polyline fractals can use it.
   if (CONFIG.features.wasmSimd) {
     logWasmSimdStatus();
+    await loadGeometryModule();
   }
 
   // Initialize DOM cache first

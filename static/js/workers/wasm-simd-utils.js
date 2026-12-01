@@ -11,46 +11,23 @@ import { devLog } from '../core/logger.js';
  * Check if WebAssembly SIMD is supported
  * @returns {boolean} True if SIMD is supported
  */
+// Minimal module whose type section uses v128. WebAssembly.validate rejects it
+// when SIMD is unavailable, which is more reliable than a user-agent check.
+const SIMD_PROBE = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15,
+  253, 98, 11,
+]);
+
 export function supportsWasmSimd() {
-  if (typeof WebAssembly === 'undefined') {
+  if (typeof WebAssembly === 'undefined' || typeof WebAssembly.validate !== 'function') {
     return false;
   }
 
-  // Check if SIMD proposal is supported
-  // SIMD is available in WebAssembly when the v128 type is supported
-  // Browser support: Chrome 91+, Firefox 89+, Safari 16.4+
   try {
-    // Try to validate a simple SIMD module
-    // This is a best-effort check - we can't fully validate without compiling
-    if (typeof WebAssembly.validate === 'function') {
-      // Check user agent for known SIMD support
-      const ua = navigator.userAgent;
-      const isChrome = /Chrome\/(\d+)/.test(ua);
-      const isFirefox = /Firefox\/(\d+)/.test(ua);
-      const isSafari = /Version\/(\d+).*Safari/.test(ua);
-
-      if (isChrome) {
-        const version = parseInt(/Chrome\/(\d+)/.exec(ua)[1], 10);
-        return version >= 91; // Chrome 91+ supports SIMD
-      }
-      if (isFirefox) {
-        const version = parseInt(/Firefox\/(\d+)/.exec(ua)[1], 10);
-        return version >= 89; // Firefox 89+ supports SIMD
-      }
-      if (isSafari) {
-        const version = parseInt(/Version\/(\d+)/.exec(ua)[1], 10);
-        return version >= 16; // Safari 16.4+ supports SIMD (approximate check)
-      }
-
-      // For other browsers, assume support if WebAssembly is available
-      // Actual validation would require compiling a WASM module
-      return true;
-    }
+    return WebAssembly.validate(SIMD_PROBE) === true;
   } catch (_error) {
     return false;
   }
-
-  return false;
 }
 
 /**
@@ -71,17 +48,23 @@ export function canUseWasmSimd() {
  * @param {string} wasmPath - Path to WASM file (optional, for future use)
  * @returns {Promise<WebAssembly.Module|null>} WASM module or null if not available
  */
-export async function loadWasmModule(_wasmPath = null) {
+export async function loadWasmModule(wasmPath = null) {
   if (!canUseWasmSimd()) {
     return null;
   }
 
-  // For now, we return null as we don't have a pre-compiled WASM module
-  // In production, this would fetch and compile a .wasm file:
-  // const wasmBytes = await fetch(wasmPath).then(r => r.arrayBuffer());
-  // return await WebAssembly.compile(wasmBytes);
-
-  return null;
+  try {
+    const path =
+      wasmPath || new URL('../../../../wasm/pkg/fractal_kernels_bg.wasm', import.meta.url);
+    const response = await fetch(path);
+    if (!response.ok) {
+      return null;
+    }
+    const bytes = await response.arrayBuffer();
+    return await WebAssembly.compile(bytes);
+  } catch (_error) {
+    return null;
+  }
 }
 
 /**
@@ -128,6 +111,30 @@ export function computeTileWasm(
   params,
   _fractalType = 'mandelbrot'
 ) {
+  if (wasmInstance?.exports?.compute_tile_buffer) {
+    try {
+      const result = wasmInstance.exports.compute_tile_buffer(
+        width,
+        height,
+        xOffset,
+        yOffset,
+        params.zoom || 1.0,
+        params.offset?.x || 0.0,
+        params.offset?.y || 0.0,
+        params.xScale || 1.0,
+        params.yScale || 1.0,
+        params.iterations || 100
+      );
+      buffer.set(result.subarray(0, buffer.length));
+      return true;
+    } catch (error) {
+      if (import.meta.env?.DEV) {
+        console.error('WASM computation error:', error);
+      }
+      return false;
+    }
+  }
+
   // If WASM instance is available, use it
   if (wasmInstance && wasmInstance.exports && wasmInstance.exports.compute_tile) {
     try {
@@ -137,15 +144,19 @@ export function computeTileWasm(
         return false;
       }
 
-      // Allocate buffer in WASM memory
+      // Allocate buffer in WASM memory. Prefer an exported allocator. The
+      // byteLength fallback keeps the historical call shape used by tests.
       const bufferSize = width * height * 4; // 4 bytes per float32
-      const bufferPtr = memory.buffer.byteLength;
-
-      // Grow memory if needed
-      const pagesNeeded = Math.ceil(bufferSize / (64 * 1024)); // 64KB per page
-      const currentPages = memory.buffer.byteLength / (64 * 1024);
-      if (pagesNeeded > currentPages) {
-        memory.grow(pagesNeeded - currentPages);
+      let bufferPtr;
+      if (typeof wasmInstance.exports.alloc === 'function') {
+        bufferPtr = wasmInstance.exports.alloc(bufferSize);
+      } else {
+        bufferPtr = memory.buffer.byteLength;
+        const pagesNeeded = Math.ceil(bufferSize / (64 * 1024)); // 64KB per page
+        const currentPages = memory.buffer.byteLength / (64 * 1024);
+        if (pagesNeeded > currentPages) {
+          memory.grow(pagesNeeded - currentPages);
+        }
       }
 
       // Create view on WASM memory

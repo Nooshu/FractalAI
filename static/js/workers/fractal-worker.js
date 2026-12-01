@@ -9,7 +9,6 @@
 // Lazy-load WASM SIMD utilities
 let wasmSimdUtils = null;
 let wasmInstance = null;
-let wasmModule = null;
 
 async function initWasmSimd() {
   if (wasmSimdUtils) {
@@ -18,13 +17,13 @@ async function initWasmSimd() {
 
   try {
     wasmSimdUtils = await import('./wasm-simd-utils.js');
-    const { canUseWasmSimd, loadWasmModule, instantiateWasmModule } = wasmSimdUtils;
+    const { canUseWasmSimd } = wasmSimdUtils;
+    const geometry = await import('../fractals/geometry/polyline-cache.js');
 
     if (canUseWasmSimd()) {
-      // Try to load WASM module (would load from file in production)
-      wasmModule = await loadWasmModule();
-      if (wasmModule) {
-        wasmInstance = await instantiateWasmModule(wasmModule);
+      const exports = await geometry.loadGeometryModule();
+      if (exports) {
+        wasmInstance = { exports };
       }
     }
   } catch (error) {
@@ -33,6 +32,34 @@ async function initWasmSimd() {
       console.warn('WASM SIMD initialization failed:', error);
     }
   }
+}
+
+async function computeGeometry(message) {
+  await initWasmSimd();
+  const { tileId, kind, iterations, angle, sharedBuffer } = message;
+  if (!wasmInstance?.exports?.generate_polyline) {
+    return { type: 'geometry-response', tileId, fallback: true };
+  }
+  const kindId = (await import('../fractals/geometry/polyline-cache.js')).GEOMETRY_KINDS[kind];
+  if (kindId === undefined) {
+    return { type: 'geometry-response', tileId, fallback: true };
+  }
+  const vertices = wasmInstance.exports.generate_polyline(kindId, iterations, angle ?? 0);
+  if (sharedBuffer && sharedBuffer.byteLength >= 4 + vertices.byteLength) {
+    new Uint32Array(sharedBuffer, 0, 1)[0] = vertices.length;
+    new Float32Array(sharedBuffer, 4, vertices.length).set(vertices);
+    return {
+      type: 'geometry-response',
+      tileId,
+      useSharedBuffer: true,
+      vertexCount: vertices.length,
+    };
+  }
+  return {
+    type: 'geometry-response',
+    tileId,
+    data: vertices,
+  };
 }
 
 /**
@@ -219,6 +246,16 @@ async function computeTile(request) {
 // Worker message handler
 self.addEventListener('message', async (event) => {
   const message = event.data;
+
+  if (message.type === 'geometry-request') {
+    const response = await computeGeometry(message);
+    if (response.data) {
+      self.postMessage(response, [response.data.buffer]);
+    } else {
+      self.postMessage(response);
+    }
+    return;
+  }
 
   if (message.type === 'tile-request') {
     const response = await computeTile(message);

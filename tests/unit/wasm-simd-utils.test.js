@@ -62,85 +62,31 @@ describe('wasm-simd-utils', () => {
       expect(supportsWasmSimd()).toBe(false);
     });
 
-    it('should return true for Chrome 91+', () => {
+    it('should return true when a SIMD module validates', () => {
       global.WebAssembly = {
-        validate: vi.fn(),
+        validate: vi.fn(() => true),
       };
-      setNavigator({
-        userAgent:
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-      });
 
       expect(supportsWasmSimd()).toBe(true);
+      expect(global.WebAssembly.validate).toHaveBeenCalled();
     });
 
-    it('should return false for Chrome < 91', () => {
+    it('should return false when a SIMD module is rejected', () => {
       global.WebAssembly = {
-        validate: vi.fn(),
+        validate: vi.fn(() => false),
       };
-      setNavigator({
-        userAgent:
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.212 Safari/537.36',
-      });
 
       expect(supportsWasmSimd()).toBe(false);
     });
 
-    it('should return true for Firefox 89+', () => {
+    it('should return false when validation throws', () => {
       global.WebAssembly = {
-        validate: vi.fn(),
+        validate: vi.fn(() => {
+          throw new Error('invalid');
+        }),
       };
-      setNavigator({
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:89.0) Gecko/20100101 Firefox/89.0',
-      });
-
-      expect(supportsWasmSimd()).toBe(true);
-    });
-
-    it('should return false for Firefox < 89', () => {
-      global.WebAssembly = {
-        validate: vi.fn(),
-      };
-      setNavigator({
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0',
-      });
 
       expect(supportsWasmSimd()).toBe(false);
-    });
-
-    it('should return true for Safari 16+', () => {
-      global.WebAssembly = {
-        validate: vi.fn(),
-      };
-      setNavigator({
-        userAgent:
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Safari/605.1.15',
-      });
-
-      expect(supportsWasmSimd()).toBe(true);
-    });
-
-    it('should return false for Safari < 16', () => {
-      global.WebAssembly = {
-        validate: vi.fn(),
-      };
-      setNavigator({
-        userAgent:
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Safari/605.1.15',
-      });
-
-      expect(supportsWasmSimd()).toBe(false);
-    });
-
-    it('should return true for unknown browsers if WebAssembly is available', () => {
-      global.WebAssembly = {
-        validate: vi.fn(),
-      };
-      setNavigator({
-        userAgent: 'Unknown Browser',
-      });
-
-      expect(supportsWasmSimd()).toBe(true);
     });
   });
 
@@ -161,10 +107,7 @@ describe('wasm-simd-utils', () => {
 
     it('should return true if feature flag is enabled and SIMD is supported', () => {
       CONFIG.features.wasmSimd = true;
-      global.WebAssembly = { validate: vi.fn() };
-      setNavigator({
-        userAgent: 'Chrome/91.0.0.0',
-      });
+      global.WebAssembly = { validate: () => true };
 
       expect(canUseWasmSimd()).toBe(true);
     });
@@ -178,13 +121,34 @@ describe('wasm-simd-utils', () => {
       expect(result).toBeNull();
     });
 
-    it('should return null when no WASM file is provided', async () => {
+    it('should return null when the wasm response fails', async () => {
       CONFIG.features.wasmSimd = true;
-      global.WebAssembly = { validate: vi.fn() };
-      setNavigator({ userAgent: 'Chrome/91.0.0.0' });
+      global.WebAssembly = { validate: () => true, compile: vi.fn() };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
 
-      const result = await loadWasmModule();
+      const result = await loadWasmModule('/missing.wasm');
       expect(result).toBeNull();
+      vi.unstubAllGlobals();
+    });
+
+    it('should compile wasm bytes when the response is ok', async () => {
+      CONFIG.features.wasmSimd = true;
+      const compiled = { kind: 'module' };
+      global.WebAssembly = {
+        validate: () => true,
+        compile: vi.fn().mockResolvedValue(compiled),
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          arrayBuffer: async () => new ArrayBuffer(8),
+        })
+      );
+
+      const result = await loadWasmModule('/fractal.wasm');
+      expect(result).toBe(compiled);
+      vi.unstubAllGlobals();
     });
   });
 
@@ -269,6 +233,21 @@ describe('wasm-simd-utils', () => {
       const result = computeTileWasm(wasmInstance, buffer, 10, 10, 0, 0, {}, 'mandelbrot');
 
       expect(result).toBe(false);
+    });
+
+    it('should copy a compute_tile_buffer result into the output', () => {
+      const buffer = new Float32Array(4);
+      const wasmInstance = {
+        exports: {
+          compute_tile_buffer: vi.fn(() => new Float32Array([0.25, 0.5, 0.75, 1])),
+        },
+      };
+
+      const result = computeTileWasm(wasmInstance, buffer, 2, 2, 0, 0, { zoom: 1, iterations: 10 });
+
+      expect(result).toBe(true);
+      expect(buffer[0]).toBeCloseTo(0.25);
+      expect(buffer[3]).toBe(1);
     });
 
     it('should compute tile using WASM when available', () => {
@@ -403,8 +382,7 @@ describe('wasm-simd-utils', () => {
 
     it('should log enabled status when available', () => {
       CONFIG.features.wasmSimd = true;
-      global.WebAssembly = { validate: vi.fn() };
-      setNavigator({ userAgent: 'Chrome/91.0.0.0' });
+      global.WebAssembly = { validate: () => true };
       global.import = { meta: { env: { DEV: true } } };
 
       logWasmSimdStatus();
@@ -424,8 +402,7 @@ describe('wasm-simd-utils', () => {
 
     it('should respect DEV flag for logging', () => {
       CONFIG.features.wasmSimd = true;
-      global.WebAssembly = { validate: vi.fn() };
-      setNavigator({ userAgent: 'Chrome/91.0.0.0' });
+      global.WebAssembly = { validate: () => true };
 
       // Clear previous calls
       console.log.mockClear();

@@ -1,7 +1,14 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Minkowski Sausage
 function generateMinkowskiSausage(iterations) {
+  return resolvePolyline('minkowski-sausage', iterations, 0, () =>
+    generateMinkowskiSausageJs(iterations)
+  );
+}
+
+export function generateMinkowskiSausageJs(iterations) {
   // Start with a square (going counterclockwise from bottom-left)
   let vertices = [
     [-0.5, -0.5],

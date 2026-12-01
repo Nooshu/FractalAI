@@ -1,8 +1,13 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Terdragon curve
 // The terdragon is formed by three Heighway dragons arranged to tile the plane
 function generateTerdragon(iterations) {
+  return resolvePolyline('terdragon', iterations, 0, () => generateTerdragonJs(iterations));
+}
+
+export function generateTerdragonJs(iterations) {
   // Generate the dragon curve sequence
   let sequence = [1]; // 1 = right turn, -1 = left turn
 

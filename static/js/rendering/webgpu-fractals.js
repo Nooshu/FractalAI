@@ -10,7 +10,11 @@ const WEBGPU_FIRST_FRACTALS = new Set([
   'multibrot',
   'multibrot-julia',
   'burning-ship-julia',
-  // NOTE: tricorn-julia is still WebGL for now (snapshot mismatch)
+  'burning-ship',
+  'tricorn',
+  'buffalo',
+  'newton',
+  'tricorn-julia',
   'phoenix-julia',
   'lambda-julia',
   'hybrid-julia',
@@ -38,4 +42,3 @@ const WEBGPU_FIRST_FRACTALS = new Set([
 export function isWebGPUFirstFractalType(fractalType) {
   return WEBGPU_FIRST_FRACTALS.has(fractalType);
 }
-

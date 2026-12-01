@@ -1,9 +1,14 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Gosper curve (flowsnake)
 // The Gosper curve is a space-filling curve based on a hexagonal grid
 // It uses 7 sub-hexagons arranged in a specific pattern
 function generateGosperCurve(iterations) {
+  return resolvePolyline('gosper', iterations, 0, () => generateGosperCurveJs(iterations));
+}
+
+export function generateGosperCurveJs(iterations) {
   const vertices = [];
 
   // Helper function to generate a Gosper curve segment

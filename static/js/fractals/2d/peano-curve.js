@@ -1,9 +1,14 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Peano space-filling curve
 // The Peano curve fills a square by recursively dividing it into 9 sub-squares
 // and connecting them in a specific pattern
 function generatePeanoCurve(iterations) {
+  return resolvePolyline('peano', iterations, 0, () => generatePeanoCurveJs(iterations));
+}
+
+export function generatePeanoCurveJs(iterations) {
   const vertices = [];
 
   // Helper function to generate a Peano curve segment

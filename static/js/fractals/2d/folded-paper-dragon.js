@@ -1,9 +1,16 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Folded Paper Dragon curve
 // This uses the paper-folding sequence: fold a strip of paper in half repeatedly
 // The sequence of creases (left/right) determines the turn directions
 function generateFoldedPaperDragon(iterations) {
+  return resolvePolyline('folded-paper-dragon', iterations, 0, () =>
+    generateFoldedPaperDragonJs(iterations)
+  );
+}
+
+export function generateFoldedPaperDragonJs(iterations) {
   // Generate the paper-folding sequence
   // Start with an empty sequence (no folds)
   let sequence = [];

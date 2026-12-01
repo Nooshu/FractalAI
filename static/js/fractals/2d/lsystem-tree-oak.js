@@ -1,8 +1,15 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for oak tree using L-system
 // Oak tree L-system: branching structure with wide angles
 function generateOakTreeLSystem(iterations, angle = 30) {
+  return resolvePolyline('oak', iterations, angle, () =>
+    generateOakTreeLSystemJs(iterations, angle)
+  );
+}
+
+export function generateOakTreeLSystemJs(iterations, angle = 30) {
   const angleRad = (angle * Math.PI) / 180;
   const segments = [];
 

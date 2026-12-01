@@ -1,7 +1,14 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Quadratic Koch Island
 function generateQuadraticKochIsland(iterations) {
+  return resolvePolyline('quadratic-koch', iterations, 0, () =>
+    generateQuadraticKochIslandJs(iterations)
+  );
+}
+
+export function generateQuadraticKochIslandJs(iterations) {
   // Start with a square (going counterclockwise from bottom-left)
   let vertices = [
     [-0.5, -0.5],

@@ -1,7 +1,12 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Cesàro fractal
 function generateCesaro(iterations, angle = 85) {
+  return resolvePolyline('cesaro', iterations, angle, () => generateCesaroJs(iterations, angle));
+}
+
+export function generateCesaroJs(iterations, angle = 85) {
   // Start with a square (going counterclockwise from bottom-left)
   let vertices = [
     [-0.5, -0.5],

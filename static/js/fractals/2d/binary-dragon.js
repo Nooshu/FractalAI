@@ -1,9 +1,14 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Binary Dragon curve
 // The binary dragon uses binary representation to determine turn directions
 // For step n, the turn is determined by the parity of 1s in the binary representation of n
 function generateBinaryDragon(iterations) {
+  return resolvePolyline('binary-dragon', iterations, 0, () => generateBinaryDragonJs(iterations));
+}
+
+export function generateBinaryDragonJs(iterations) {
   // Calculate the number of steps based on iterations
   // Binary dragon grows exponentially: 2^iterations steps
   // Optimized: replace Math.pow(2, n) with bit shift for powers of 2

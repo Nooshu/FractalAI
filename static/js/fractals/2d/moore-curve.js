@@ -1,10 +1,15 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Moore space-filling curve
 // The Moore curve is a closed variant of the Hilbert curve that forms a loop
 // It fills a square by recursively dividing it into 4 sub-squares (2x2 grid)
 // and connecting them in a specific pattern with rotations
 function generateMooreCurve(iterations) {
+  return resolvePolyline('moore', iterations, 0, () => generateMooreCurveJs(iterations));
+}
+
+export function generateMooreCurveJs(iterations) {
   const vertices = [];
 
   // Helper function to generate a Moore curve segment

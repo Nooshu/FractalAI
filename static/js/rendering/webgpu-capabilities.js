@@ -56,8 +56,15 @@ export async function initWebGPU(options = {}) {
       };
     }
 
-    // Request device
-    const device = await adapter.requestDevice();
+    // Request device. Timestamp queries feed adaptive quality when the adapter allows them.
+    const requiredFeatures = [];
+    if (adapter.features?.has?.('timestamp-query')) {
+      requiredFeatures.push('timestamp-query');
+    }
+    const device =
+      requiredFeatures.length > 0
+        ? await adapter.requestDevice({ requiredFeatures })
+        : await adapter.requestDevice();
 
     // Get adapter info (if available)
     let adapterInfo = null;

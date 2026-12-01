@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { CONFIG } from '../../static/js/core/config.js';
 import { WorkerPool } from '../../static/js/workers/pool.js';
 
 // Mock Worker
@@ -25,7 +26,24 @@ class MockWorker {
     }
     // Simulate async processing
     setTimeout(() => {
-      if (message.type === 'tile-request') {
+      if (message.type === 'geometry-request') {
+        const length = 4;
+        const shared = message.sharedBuffer;
+        const useSharedBuffer = Boolean(shared);
+        if (shared) {
+          new Uint32Array(shared)[0] = length;
+          new Float32Array(shared, 4).set([0.1, 0.2, 0.3, 0.4]);
+        }
+        const response = {
+          type: 'geometry-response',
+          tileId: message.tileId,
+          useSharedBuffer,
+          data: useSharedBuffer ? null : new Float32Array([0.1, 0.2, 0.3, 0.4]),
+        };
+        this.listeners.message.forEach((handler) => {
+          handler({ data: response });
+        });
+      } else if (message.type === 'tile-request') {
         // Simulate worker response
         const response = {
           type: 'tile-response',
@@ -317,6 +335,50 @@ describe('WorkerPool', () => {
 
       await promise2;
       expect(pool.getPendingTaskCount()).toBe(0);
+    });
+  });
+
+  describe('generateGeometry', () => {
+    it('returns a copied polyline from the worker', async () => {
+      const pool = new WorkerPool({ maxWorkers: 1 });
+
+      const vertices = await pool.generateGeometry('koch', 2, 0);
+
+      expect(vertices.length).toBe(4);
+      expect(vertices[0]).toBeCloseTo(0.1);
+      expect(vertices[3]).toBeCloseTo(0.4);
+      pool.shutdown();
+    });
+
+    it('resolves two geometry requests that start in the same millisecond', async () => {
+      const pool = new WorkerPool({ maxWorkers: 2 });
+      const now = Date.now;
+      Date.now = () => 1;
+      try {
+        const [first, second] = await Promise.all([
+          pool.generateGeometry('koch', 2, 0),
+          pool.generateGeometry('koch', 2, 0),
+        ]);
+        expect(first.length).toBe(4);
+        expect(second.length).toBe(4);
+      } finally {
+        Date.now = now;
+        pool.shutdown();
+      }
+    });
+
+    it('returns a view of the shared buffer when the worker writes one', async () => {
+      const previous = CONFIG.features.sharedArrayBuffer;
+      CONFIG.features.sharedArrayBuffer = true;
+      const pool = new WorkerPool({ maxWorkers: 1 });
+
+      const vertices = await pool.generateGeometry('heighway-dragon', 3, 0);
+
+      expect(vertices).toBeInstanceOf(Float32Array);
+      expect(vertices.length).toBe(4);
+      expect(vertices[0]).toBeCloseTo(0.1);
+      pool.shutdown();
+      CONFIG.features.sharedArrayBuffer = previous;
     });
   });
 
