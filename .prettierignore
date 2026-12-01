@@ -1,5 +1,7 @@
 node_modules/
 dist/
+wasm/pkg/
+wasm/target/
 *.min.js
 package-lock.json
 *.log

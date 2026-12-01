@@ -7,10 +7,43 @@ import { CONFIG } from '../core/config.js';
 import { devLog } from '../core/logger.js';
 import { computeColorForScheme, getColorSchemeIndex } from '../fractals/utils.js';
 import { isWebGPUFirstFractalType } from './webgpu-fractals.js';
+import { resolvePolyline } from '../fractals/geometry/polyline-cache.js';
 
 const WORKGROUP_SIZE = 8;
 const PALETTE_SIZE = 512;
-const PARAMS_SIZE_BYTES = 48;
+const PARAMS_SIZE_BYTES = 64;
+const ORBIT_LIMIT = 512;
+
+/**
+ * Fill a reference orbit for Mandelbrot perturbation.
+ * Returns 0 when the center escapes before the iteration budget, so the
+ * caller keeps the ordinary shader instead of painting the exterior black.
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} iterations
+ * @param {Float32Array} out
+ * @returns {number}
+ */
+export function buildReferenceOrbit(cx, cy, iterations, out) {
+  const count = Math.max(1, Math.min(out.length / 2, iterations | 0));
+  out.fill(0);
+  let x = 0;
+  let y = 0;
+  let written = 0;
+  for (let i = 0; i < count; i++) {
+    out[i * 2] = x;
+    out[i * 2 + 1] = y;
+    const nextX = x * x - y * y + cx;
+    const nextY = 2 * x * y + cy;
+    x = nextX;
+    y = nextY;
+    written = i + 1;
+    if (x * x + y * y > 4) {
+      return 0;
+    }
+  }
+  return written;
+}
 
 function clampByte(x) {
   return Math.max(0, Math.min(255, x | 0));
@@ -50,12 +83,17 @@ struct Params {
   yScale: f32,
   juliaCX: f32,
   juliaCY: f32,
+  perturb: u32,
+  orbitCount: u32,
+  pad0: u32,
+  pad1: u32,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var paletteTex: texture_2d<f32>;
 @group(0) @binding(2) var paletteSampler: sampler;
 @group(0) @binding(3) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(4) var<storage, read> orbit: array<f32>;
 
 fn complexPow(z: vec2<f32>, n: f32) -> vec2<f32> {
   if (abs(n - 2.0) < 0.0001) {
@@ -813,12 +851,102 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
 
+  if (params.kind == 11u) {
+    // Newton fractal for z^3 - 1 = 0. Coloring follows the GLSL module:
+    // iteration of convergence plus a third of the nearest-root index.
+    var nz = c;
+    var nIter: u32 = 0u;
+    var nColor = f32(max(1u, params.iterations));
+    var rootIndex = 3.0;
+    let root1 = vec2<f32>(1.0, 0.0);
+    let root2 = vec2<f32>(-0.5, 0.8660254);
+    let root3 = vec2<f32>(-0.5, -0.8660254);
+    loop {
+      if (nIter >= params.iterations) { break; }
+      let zx2 = nz.x * nz.x;
+      let zy2 = nz.y * nz.y;
+      let cube = vec2<f32>(zx2 * nz.x - 3.0 * nz.x * zy2, 3.0 * zx2 * nz.y - zy2 * nz.y);
+      let fz = cube - vec2<f32>(1.0, 0.0);
+      if (length(fz) < 0.0001) {
+        let d1 = length(nz - root1);
+        let d2 = length(nz - root2);
+        let d3 = length(nz - root3);
+        rootIndex = 3.0;
+        if (d1 < d2 && d1 < d3) {
+          rootIndex = 1.0;
+        } else if (d2 < d3) {
+          rootIndex = 2.0;
+        }
+        nColor = f32(nIter) + rootIndex * 0.33;
+        break;
+      }
+      let deriv = vec2<f32>((nz.x * nz.x - nz.y * nz.y) * 3.0, (2.0 * nz.x * nz.y) * 3.0);
+      let denom = dot(deriv, deriv);
+      if (denom < 0.00000001) {
+        nColor = f32(params.iterations);
+        break;
+      }
+      let delta = vec2<f32>(
+        (fz.x * deriv.x + fz.y * deriv.y) / denom,
+        (fz.y * deriv.x - fz.x * deriv.y) / denom
+      );
+      nz = nz - delta;
+      nIter = nIter + 1u;
+    }
+    var newtonColor = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if (nColor < f32(params.iterations)) {
+      let t = clamp(nColor / f32(max(1u, params.iterations)), 0.0, 1.0);
+      newtonColor = textureSampleLevel(paletteTex, paletteSampler, vec2<f32>(t, 0.5), 0.0);
+      newtonColor.a = 1.0;
+    }
+    textureStore(outTex, vec2<i32>(i32(gid.x), i32(gid.y)), newtonColor);
+    return;
+  }
+
+  if (params.perturb == 1u && params.kind == 0u && params.orbitCount > 0u) {
+    // Deep-zoom Mandelbrot. The reference orbit starts at the same f32 point
+    // the uniform offset uses. The pixel only stores its offset from that orbit.
+    let delta0 = vec2<f32>(
+      (uv.x - 0.5) * scale * aspect * xScaleCoord,
+      (uv.y - 0.5) * scale * params.yScale
+    );
+    var delta = delta0;
+    var pIter: u32 = 0u;
+    var pSmooth = f32(params.iterations);
+    loop {
+      if (pIter >= params.orbitCount || pIter >= params.iterations) { break; }
+      let zx = orbit[pIter * 2u];
+      let zy = orbit[pIter * 2u + 1u];
+      let escaped = vec2<f32>(zx, zy) + delta;
+      let r2 = dot(escaped, escaped);
+      if (r2 > 256.0) {
+        let log_zn = 0.5 * log(max(r2, 1e-16));
+        let nu = log(max(log_zn * INV_LOG2, 1e-16)) * INV_LOG2;
+        pSmooth = f32(pIter) + 1.0 - nu;
+        break;
+      }
+      let twoZ = vec2<f32>(2.0 * zx * delta.x - 2.0 * zy * delta.y, 2.0 * zx * delta.y + 2.0 * zy * delta.x);
+      let delta2 = vec2<f32>(delta.x * delta.x - delta.y * delta.y, 2.0 * delta.x * delta.y);
+      delta = twoZ + delta2 + delta0;
+      pIter = pIter + 1u;
+    }
+    var perturbColor = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if (pSmooth < f32(params.iterations)) {
+      let t = clamp(pSmooth / f32(max(1u, params.iterations)), 0.0, 1.0);
+      perturbColor = textureSampleLevel(paletteTex, paletteSampler, vec2<f32>(t, 0.5), 0.0);
+      perturbColor.a = 1.0;
+    }
+    textureStore(outTex, vec2<i32>(i32(gid.x), i32(gid.y)), perturbColor);
+    return;
+  }
+
   var z = vec2<f32>(0.0, 0.0);
   var cc = c;
   // kind:
   // 0=mandelbrot, 1=julia, 2=multibrot, 3=multibrot-julia, 4=burning-ship-julia,
-  // 5=phoenix-julia, 6=lambda-julia, 7=hybrid-julia
-  if (params.kind == 1u || params.kind == 3u || params.kind == 4u || params.kind == 5u || params.kind == 6u || params.kind == 7u) {
+  // 5=phoenix-julia, 6=lambda-julia, 7=hybrid-julia, 8=burning-ship, 9=tricorn,
+  // 10=buffalo, 12=tricorn-julia. 11=newton returns above.
+  if (params.kind == 1u || params.kind == 3u || params.kind == 4u || params.kind == 5u || params.kind == 6u || params.kind == 7u || params.kind == 12u) {
     z = c;
     cc = vec2<f32>(params.juliaCX, params.juliaCY);
   }
@@ -840,11 +968,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       break;
     }
 
-    if (params.kind == 4u) {
-      // Burning Ship Julia: z = (|Re(z)| + i|Im(z)|)^2 + c
+    if (params.kind == 4u || params.kind == 8u) {
+      // Burning Ship / Burning Ship Julia: z = (|Re(z)| + i|Im(z)|)^2 + c
       let ax = abs(z.x);
       let ay = abs(z.y);
       z = vec2<f32>(ax * ax - ay * ay, 2.0 * ax * ay) + cc;
+    } else if (params.kind == 9u || params.kind == 12u) {
+      // Tricorn / Tricorn Julia: z = conjugate(z)^2 + c
+      z = vec2<f32>(z.x * z.x - z.y * z.y, -2.0 * z.x * z.y) + cc;
+    } else if (params.kind == 10u) {
+      // Buffalo: z = (|Re(z)| - i|Im(z)|)^2 + c
+      let ax = abs(z.x);
+      let ay = abs(z.y);
+      z = vec2<f32>(ax * ax - ay * ay, -2.0 * ax * ay) + cc;
     } else if (params.kind == 5u) {
       // Phoenix Julia: z_new = z^2 + c + p * z_prev
       // p is derived from xScale/yScale in [-1, 1]
@@ -933,6 +1069,10 @@ struct Params {
   yScale: f32,
   juliaCX: f32,
   juliaCY: f32,
+  perturb: u32,
+  orbitCount: u32,
+  pad0: u32,
+  pad1: u32,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -1006,7 +1146,11 @@ fn fs_main(@location(0) vPosition: vec2<f32>) -> @location(0) vec4<f32> {
   const renderPipeline = device.createRenderPipeline({
     layout: 'auto',
     vertex: { module: renderModule, entryPoint: 'vs_main' },
-    fragment: { module: renderModule, entryPoint: 'fs_main', targets: [{ format: presentationFormat }] },
+    fragment: {
+      module: renderModule,
+      entryPoint: 'fs_main',
+      targets: [{ format: presentationFormat }],
+    },
     primitive: { topology: 'triangle-strip' },
   });
 
@@ -1022,7 +1166,11 @@ fn fs_main(@location(0) vPosition: vec2<f32>) -> @location(0) vec4<f32> {
         },
       ],
     },
-    fragment: { module: lineModule, entryPoint: 'fs_main', targets: [{ format: presentationFormat }] },
+    fragment: {
+      module: lineModule,
+      entryPoint: 'fs_main',
+      targets: [{ format: presentationFormat }],
+    },
     primitive: { topology: 'line-strip' },
   });
 
@@ -1184,6 +1332,10 @@ function generateSierpinskiLSystemVertices(iterationLevel, angleDeg) {
 }
 
 function generateKochSnowflakeVertices(iterations) {
+  return resolvePolyline('koch', iterations, 0, () => generateKochSnowflakeVerticesJs(iterations));
+}
+
+function generateKochSnowflakeVerticesJs(iterations) {
   // Ported from `static/js/fractals/2d/koch.js` (CPU vertex generation)
   const h = 0.75;
   const w = h * (Math.sqrt(3) / 2);
@@ -1258,6 +1410,12 @@ function generateKochSnowflakeVertices(iterations) {
 }
 
 function generateQuadraticKochIslandVertices(iterations) {
+  return resolvePolyline('quadratic-koch', iterations, 0, () =>
+    generateQuadraticKochIslandVerticesJs(iterations)
+  );
+}
+
+function generateQuadraticKochIslandVerticesJs(iterations) {
   // Ported from `static/js/fractals/2d/quadratic-koch.js`
   let vertices = [
     [-0.5, -0.5],
@@ -1285,11 +1443,26 @@ function generateQuadraticKochIslandVertices(iterations) {
         p1,
         [p1[0] + ux * segmentLen, p1[1] + uy * segmentLen],
         [p1[0] + ux * segmentLen + px * segmentLen, p1[1] + uy * segmentLen + py * segmentLen],
-        [p1[0] + ux * 2 * segmentLen + px * segmentLen, p1[1] + uy * 2 * segmentLen + py * segmentLen],
-        [p1[0] + ux * 2 * segmentLen + px * 2 * segmentLen, p1[1] + uy * 2 * segmentLen + py * 2 * segmentLen],
-        [p1[0] + ux * 3 * segmentLen + px * 2 * segmentLen, p1[1] + uy * 3 * segmentLen + py * 2 * segmentLen],
-        [p1[0] + ux * 3 * segmentLen + px * segmentLen, p1[1] + uy * 3 * segmentLen + py * segmentLen],
-        [p1[0] + ux * 4 * segmentLen + px * segmentLen, p1[1] + uy * 4 * segmentLen + py * segmentLen],
+        [
+          p1[0] + ux * 2 * segmentLen + px * segmentLen,
+          p1[1] + uy * 2 * segmentLen + py * segmentLen,
+        ],
+        [
+          p1[0] + ux * 2 * segmentLen + px * 2 * segmentLen,
+          p1[1] + uy * 2 * segmentLen + py * 2 * segmentLen,
+        ],
+        [
+          p1[0] + ux * 3 * segmentLen + px * 2 * segmentLen,
+          p1[1] + uy * 3 * segmentLen + py * 2 * segmentLen,
+        ],
+        [
+          p1[0] + ux * 3 * segmentLen + px * segmentLen,
+          p1[1] + uy * 3 * segmentLen + py * segmentLen,
+        ],
+        [
+          p1[0] + ux * 4 * segmentLen + px * segmentLen,
+          p1[1] + uy * 4 * segmentLen + py * segmentLen,
+        ],
       ];
 
       for (let j = 0; j < points.length - 1; j++) newVertices.push(points[j]);
@@ -1346,6 +1519,28 @@ export class WebGPURenderer {
       size: PARAMS_SIZE_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.paramsScratch = new ArrayBuffer(PARAMS_SIZE_BYTES);
+    this.paramsU32 = new Uint32Array(this.paramsScratch);
+    this.paramsF32 = new Float32Array(this.paramsScratch, 16);
+    this.orbitBuffer = this.device.createBuffer({
+      size: ORBIT_LIMIT * 2 * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    this.orbitScratch = new Float32Array(ORBIT_LIMIT * 2);
+    this.lastGpuTimeMs = null;
+    this.supportsTimestamps = this.device.features?.has?.('timestamp-query') === true;
+    if (this.supportsTimestamps) {
+      this.timestampQuery = this.device.createQuerySet({ type: 'timestamp', count: 2 });
+      this.timestampResolve = this.device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+      });
+      this.timestampRead = this.device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      this.timestampPending = false;
+    }
 
     this.paletteSampler = this.device.createSampler({
       magFilter: 'linear',
@@ -1468,30 +1663,40 @@ export class WebGPURenderer {
                                               ? 63
                                               : fractalType === 'snowflake-tiling'
                                                 ? 64
-                  : 0;
+                                                : fractalType === 'burning-ship'
+                                                  ? 8
+                                                  : fractalType === 'tricorn'
+                                                    ? 9
+                                                    : fractalType === 'buffalo'
+                                                      ? 10
+                                                      : fractalType === 'newton'
+                                                        ? 11
+                                                        : fractalType === 'tricorn-julia'
+                                                          ? 12
+                                                          : 0;
 
     const isMultibrot = kind === 2 || kind === 3;
     const order = isMultibrot ? 2.0 + (params.xScale ?? 0) * 8.0 : 2.0;
 
-    const buf = new ArrayBuffer(PARAMS_SIZE_BYTES);
-    const u32 = new Uint32Array(buf, 0, 4);
-    const f32 = new Float32Array(buf, 16);
-
-    u32[0] = width;
-    u32[1] = height;
-    u32[2] = Math.max(1, params.iterations | 0);
-    u32[3] = kind;
-
-    f32[0] = params.zoom ?? 1.0;
-    f32[1] = params.offset?.x ?? 0.0;
-    f32[2] = params.offset?.y ?? 0.0;
-    f32[3] = Math.max(2.0, Math.min(10.0, order));
-    f32[4] = params.xScale ?? 1.0;
-    f32[5] = params.yScale ?? 1.0;
-    f32[6] = params.juliaC?.x ?? 0.0;
-    f32[7] = params.juliaC?.y ?? 0.0;
-
-    this.device.queue.writeBuffer(this.paramsBuffer, 0, buf);
+    const zoom = params.zoom ?? 1.0;
+    const usePerturb = kind === 0 && zoom >= 1e5;
+    // The shader reads the offset as f32. The orbit has to start at that same
+    // rounded point, or deep zooms shift by the f64-to-f32 rounding error.
+    const anchorX = Math.fround(params.offset?.x ?? 0);
+    const anchorY = Math.fround(params.offset?.y ?? 0);
+    const orbitCount = usePerturb
+      ? this._writeReferenceOrbit(anchorX, anchorY, params.iterations | 0)
+      : 0;
+    this._writeUniform(
+      width,
+      height,
+      params.iterations | 0,
+      kind,
+      params,
+      order,
+      orbitCount > 0 ? 1 : 0,
+      orbitCount
+    );
 
     const computeBindGroup = this.device.createBindGroup({
       layout: this.computePipeline.getBindGroupLayout(0),
@@ -1500,6 +1705,7 @@ export class WebGPURenderer {
         { binding: 1, resource: this.paletteTexture.createView() },
         { binding: 2, resource: this.paletteSampler },
         { binding: 3, resource: this.outputView },
+        { binding: 4, resource: { buffer: this.orbitBuffer } },
       ],
     });
 
@@ -1513,7 +1719,17 @@ export class WebGPURenderer {
 
     const encoder = this.device.createCommandEncoder();
 
-    const computePass = encoder.beginComputePass();
+    const computePass = encoder.beginComputePass(
+      this.supportsTimestamps
+        ? {
+            timestampWrites: {
+              querySet: this.timestampQuery,
+              beginningOfPassWriteIndex: 0,
+              endOfPassWriteIndex: 1,
+            },
+          }
+        : {}
+    );
     computePass.setPipeline(this.computePipeline);
     computePass.setBindGroup(0, computeBindGroup);
     computePass.dispatchWorkgroups(
@@ -1538,8 +1754,72 @@ export class WebGPURenderer {
     renderPass.draw(4, 1, 0, 0);
     renderPass.end();
 
+    if (this.supportsTimestamps && !this.timestampPending) {
+      encoder.resolveQuerySet(this.timestampQuery, 0, 2, this.timestampResolve, 0);
+      encoder.copyBufferToBuffer(this.timestampResolve, 0, this.timestampRead, 0, 16);
+    }
+
     this.device.queue.submit([encoder.finish()]);
+    this._readTimestamp();
     await this.device.queue.onSubmittedWorkDone();
+  }
+
+  /**
+   * Most recent compute-pass time in milliseconds, when timestamp queries are available.
+   * @returns {number | null}
+   */
+  getLastGpuTimeMs() {
+    return this.lastGpuTimeMs;
+  }
+
+  _writeUniform(width, height, iterations, kind, params, order, perturb, orbitCount) {
+    const u32 = this.paramsU32;
+    const f32 = this.paramsF32;
+    u32[0] = width;
+    u32[1] = height;
+    u32[2] = Math.max(1, iterations | 0);
+    u32[3] = kind;
+    f32[0] = params.zoom ?? 1.0;
+    f32[1] = params.offset?.x ?? 0.0;
+    f32[2] = params.offset?.y ?? 0.0;
+    f32[3] = Math.max(2.0, Math.min(10.0, order));
+    f32[4] = params.xScale ?? 1.0;
+    f32[5] = params.yScale ?? 1.0;
+    f32[6] = params.juliaC?.x ?? 0.0;
+    f32[7] = params.juliaC?.y ?? 0.0;
+    u32[12] = perturb;
+    u32[13] = orbitCount;
+    u32[14] = 0;
+    u32[15] = 0;
+    this.device.queue.writeBuffer(this.paramsBuffer, 0, this.paramsScratch);
+  }
+
+  _writeReferenceOrbit(cx, cy, iterations) {
+    const written = buildReferenceOrbit(cx, cy, iterations, this.orbitScratch);
+    if (written === 0) {
+      return 0;
+    }
+    this.device.queue.writeBuffer(this.orbitBuffer, 0, this.orbitScratch);
+    return written;
+  }
+
+  _readTimestamp() {
+    if (!this.supportsTimestamps || this.timestampPending) {
+      return;
+    }
+    this.timestampPending = true;
+    this.timestampRead
+      .mapAsync(GPUMapMode.READ)
+      .then(() => {
+        const times = new BigUint64Array(this.timestampRead.getMappedRange());
+        const deltaNs = Number(times[1] - times[0]);
+        this.lastGpuTimeMs = deltaNs / 1e6;
+        this.timestampRead.unmap();
+        this.timestampPending = false;
+      })
+      .catch(() => {
+        this.timestampPending = false;
+      });
   }
 
   async renderLineFractal(fractalType, params) {
@@ -1574,22 +1854,7 @@ export class WebGPURenderer {
               ? 50
               : 51; // quadratic-koch
 
-    const buf = new ArrayBuffer(PARAMS_SIZE_BYTES);
-    const u32 = new Uint32Array(buf, 0, 4);
-    const f32 = new Float32Array(buf, 16);
-    u32[0] = width;
-    u32[1] = height;
-    u32[2] = Math.max(1, params.iterations | 0);
-    u32[3] = kind;
-    f32[0] = params.zoom ?? 1.0;
-    f32[1] = params.offset?.x ?? 0.0;
-    f32[2] = params.offset?.y ?? 0.0;
-    f32[3] = 2.0;
-    f32[4] = params.xScale ?? 1.0;
-    f32[5] = params.yScale ?? 1.0;
-    f32[6] = 0.0;
-    f32[7] = 0.0;
-    this.device.queue.writeBuffer(this.paramsBuffer, 0, buf);
+    this._writeUniform(width, height, params.iterations | 0, kind, params, 2, 0, 0);
 
     const iterationLevel =
       fractalType === 'sierpinski-arrowhead'

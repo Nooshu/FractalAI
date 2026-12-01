@@ -1,9 +1,14 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Hilbert space-filling curve
 // The Hilbert curve fills a square by recursively dividing it into 4 sub-squares (2x2 grid)
 // and connecting them in a specific pattern with rotations
 function generateHilbertCurve(iterations) {
+  return resolvePolyline('hilbert', iterations, 0, () => generateHilbertCurveJs(iterations));
+}
+
+export function generateHilbertCurveJs(iterations) {
   const vertices = [];
 
   // Helper function to generate a Hilbert curve segment

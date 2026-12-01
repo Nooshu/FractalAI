@@ -1,8 +1,15 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for pine tree using L-system
 // Pine tree L-system: narrow, upward-pointing structure
 function generatePineTreeLSystem(iterations, angle = 20) {
+  return resolvePolyline('pine', iterations, angle, () =>
+    generatePineTreeLSystemJs(iterations, angle)
+  );
+}
+
+export function generatePineTreeLSystemJs(iterations, angle = 20) {
   const angleRad = (angle * Math.PI) / 180;
   const segments = [];
 

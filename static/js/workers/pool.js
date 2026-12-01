@@ -39,6 +39,7 @@ export class WorkerPool {
     this.currentWorkerCount = 0;
     this.isShuttingDown = false;
     this.useSharedArrayBuffer = false; // Whether to use SharedArrayBuffer
+    this._geoSeq = 0;
 
     // Check if SharedArrayBuffer can be used
     this.useSharedArrayBuffer = canUseSharedArrayBuffer();
@@ -131,6 +132,25 @@ export class WorkerPool {
    * @param {*} message - Message from worker
    */
   handleWorkerMessage(workerId, message) {
+    if (message && message.type === 'geometry-response') {
+      const task = this.pendingTasks.get(message.tileId);
+      if (task) {
+        if (task.sharedBuffer && message.useSharedBuffer) {
+          const count = new Uint32Array(task.sharedBuffer.buffer, 0, 1)[0];
+          task.resolve(new Float32Array(task.sharedBuffer.buffer, 4, count));
+        } else {
+          task.resolve(message.fallback ? null : message.data);
+        }
+        this.pendingTasks.delete(message.tileId);
+        const state = this.workerStates.get(workerId);
+        if (state) {
+          state.available = true;
+          state.taskCount--;
+        }
+      }
+      return;
+    }
+
     if (isTileResponse(message)) {
       const task = this.pendingTasks.get(message.tileId);
       if (task) {
@@ -292,6 +312,66 @@ export class WorkerPool {
           // Regular message (data will be copied)
           this.workers[workerId].postMessage(request);
         }
+      } catch (error) {
+        this.pendingTasks.delete(tileId);
+        state.taskCount--;
+        reject(error);
+      }
+    });
+  }
+
+  /**
+   * Generate a polyline in a worker. Resolves to a Float32Array, or null when
+   * the worker has to leave the work to the JavaScript generator.
+   * @param {string} kind
+   * @param {number} iterations
+   * @param {number} angle
+   * @returns {Promise<Float32Array | null>}
+   */
+  generateGeometry(kind, iterations, angle) {
+    if (this.isShuttingDown) {
+      return Promise.reject(new Error('Worker pool is shutting down'));
+    }
+
+    const workerId = this.findAvailableWorker();
+    if (workerId === null) {
+      return Promise.reject(new Error('No available workers'));
+    }
+
+    const tileId = `geo-${kind}-${iterations}-${angle}-${++this._geoSeq}`;
+    const request = {
+      type: 'geometry-request',
+      tileId,
+      kind,
+      iterations,
+      angle,
+    };
+
+    let sharedBuffer = null;
+    if (this.useSharedArrayBuffer && typeof SharedArrayBuffer !== 'undefined') {
+      const byteLength = 4 + 2_000_000 * 4;
+      try {
+        sharedBuffer = {
+          buffer: new SharedArrayBuffer(byteLength),
+        };
+        request.sharedBuffer = sharedBuffer.buffer;
+      } catch (_error) {
+        sharedBuffer = null;
+      }
+    }
+
+    return new Promise((resolve, reject) => {
+      this.pendingTasks.set(tileId, {
+        resolve,
+        reject,
+        startTime: performance.now(),
+        worker: workerId,
+        sharedBuffer,
+      });
+      const state = this.workerStates.get(workerId);
+      state.taskCount++;
+      try {
+        this.workers[workerId].postMessage(request);
       } catch (error) {
         this.pendingTasks.delete(tileId);
         state.taskCount--;

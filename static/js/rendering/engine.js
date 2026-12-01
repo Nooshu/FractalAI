@@ -10,6 +10,7 @@ import { incrementFrameCount } from '../performance/fps-tracker.js';
 import { performanceInstrumentation } from '../performance/instrumentation.js';
 import { createOptimizedFramebuffer } from './framebuffer-utils.js';
 import { isWebGPUFirstFractalType } from './webgpu-fractals.js';
+import { ensureGeometry } from '../fractals/geometry/polyline-cache.js';
 import { setRendererBackendTag } from '../ui/renderer-backend-tag.js';
 
 /**
@@ -56,9 +57,16 @@ export class RenderingEngine {
     this.renderScheduled = false;
     this.progressiveRenderAnimationFrame = null;
     this.animationFrameId = null;
+    this._renderGeneration = 0;
   }
 
-  _updateRendererBackendTag({ webgpuRenderer, fractalType, lumaDevice, currentFractalModule, regl }) {
+  _updateRendererBackendTag({
+    webgpuRenderer,
+    fractalType,
+    lumaDevice,
+    currentFractalModule,
+    regl,
+  }) {
     if (webgpuRenderer && isWebGPUFirstFractalType(fractalType)) {
       setRendererBackendTag('WebGPU');
       return;
@@ -90,7 +98,13 @@ export class RenderingEngine {
       this.renderScheduled = true;
       requestAnimationFrame(() => {
         this.renderScheduled = false;
-        // Use progressive rendering for faster feedback
+        // Prefetch geometry off the main thread. The draw uses the cache when
+        // it is ready and the JavaScript generator when it is not, so a slow
+        // worker cannot delay the first frame.
+        const pending = ensureGeometry(this.getCurrentFractalType(), this.getParams());
+        if (pending && typeof pending.then === 'function') {
+          pending.catch(() => {});
+        }
         this.renderFractalProgressive();
       });
     }
@@ -118,8 +132,7 @@ export class RenderingEngine {
       regl,
     });
     if (webgpuRenderer && isWebGPUFirstFractalType(fractalType)) {
-      // WebGPU path doesn't use progressive iterations yet; render at current params.
-      this.renderFractal();
+      this._renderWebGPUProgressive(webgpuRenderer, fractalType, params, canvas, startIterations);
       return;
     }
 
@@ -302,6 +315,90 @@ export class RenderingEngine {
     };
 
     // Start progressive rendering using requestAnimationFrame for smooth rendering aligned with display refresh
+    this.progressiveRenderAnimationFrame = requestAnimationFrame(progressiveStep);
+  }
+
+  /**
+   * Step WebGPU iteration counts the same way the regl path does, so pan and
+   * zoom stay responsive while detail fills in.
+   * @private
+   */
+  _renderWebGPUProgressive(webgpuRenderer, fractalType, params, canvas, startIterations) {
+    const generation = ++this._renderGeneration;
+    if (this.progressiveRenderAnimationFrame !== null) {
+      cancelAnimationFrame(this.progressiveRenderAnimationFrame);
+      this.progressiveRenderAnimationFrame = null;
+    }
+
+    showLoadingBar();
+    updatePixelRatio(canvas, params.zoom);
+
+    const adaptiveQualityManager = this.getAdaptiveQualityManager();
+    let adjustedTargetIterations = params.iterations;
+    if (adaptiveQualityManager) {
+      adjustedTargetIterations = adaptiveQualityManager.getAdjustedIterations(params.iterations);
+    }
+
+    const initialIterations =
+      startIterations || Math.max(20, Math.floor(adjustedTargetIterations * 0.2));
+    this.setCurrentProgressiveIterations(initialIterations);
+    this.setTargetIterations(adjustedTargetIterations);
+    this.setIsProgressiveRendering(true);
+    this.setNeedsRender(false);
+
+    const stepSize = Math.max(10, Math.floor(adjustedTargetIterations * 0.15));
+    const progressiveStep = () => {
+      const currentIterations = this.getCurrentProgressiveIterations();
+      const target = this.getTargetIterations();
+      if (currentIterations >= target) {
+        this.setIsProgressiveRendering(false);
+        hideLoadingBar();
+        return;
+      }
+
+      const newIterations = Math.min(currentIterations + stepSize, target);
+      this.setCurrentProgressiveIterations(newIterations);
+      const frameStart = performance.now();
+      webgpuRenderer
+        .render(fractalType, { ...params, iterations: newIterations })
+        .then(() => {
+          if (this._renderGeneration !== generation) {
+            return;
+          }
+          const cpuFrameTime = performance.now() - frameStart;
+          const gpuFrameTime = webgpuRenderer.getLastGpuTimeMs?.() ?? null;
+          const frameTime = gpuFrameTime !== null ? gpuFrameTime : cpuFrameTime;
+          if (adaptiveQualityManager) {
+            adaptiveQualityManager.recordFrameTime(frameTime);
+            adaptiveQualityManager.updateQuality();
+            const newTarget = adaptiveQualityManager.getAdjustedIterations(params.iterations);
+            if (newTarget !== target) {
+              this.setTargetIterations(newTarget);
+            }
+          }
+          performanceInstrumentation.recordFrameTime(frameTime, gpuFrameTime);
+          this.progressiveRenderAnimationFrame = requestAnimationFrame(progressiveStep);
+        })
+        .catch((error) => {
+          if (this._renderGeneration !== generation) {
+            return;
+          }
+          console.error('[WebGPU] Progressive render failed:', error);
+          this.setIsProgressiveRendering(false);
+          hideLoadingBar();
+        });
+    };
+
+    webgpuRenderer
+      .render(fractalType, { ...params, iterations: initialIterations })
+      .catch((error) => {
+        if (this._renderGeneration !== generation) {
+          return;
+        }
+        console.error('[WebGPU] Progressive render failed:', error);
+        this.setIsProgressiveRendering(false);
+        hideLoadingBar();
+      });
     this.progressiveRenderAnimationFrame = requestAnimationFrame(progressiveStep);
   }
 

@@ -1,8 +1,13 @@
 import { generatePaletteTexture } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Generate vertices for the Twindragon curve
 // The twindragon is formed by two Heighway dragons arranged to tile the plane
 function generateTwindragon(iterations) {
+  return resolvePolyline('twindragon', iterations, 0, () => generateTwindragonJs(iterations));
+}
+
+export function generateTwindragonJs(iterations) {
   // Generate the dragon curve sequence
   let sequence = [1]; // 1 = right turn, -1 = left turn
 

@@ -1,4 +1,5 @@
 import { getColorSchemeIndex } from '../utils.js';
+import { resolvePolyline } from '../geometry/polyline-cache.js';
 
 // Buffer cache for reuse
 let cachedBuffer = null;
@@ -10,6 +11,10 @@ let cachedVertexCount = 0;
  * @returns {Float32Array} - Flat array of vertex coordinates [x, y, x, y, ...]
  */
 function generateKochSnowflake(iterations) {
+  return resolvePolyline('koch', iterations, 0, () => generateKochSnowflakeJs(iterations));
+}
+
+export function generateKochSnowflakeJs(iterations) {
   // Start with a base equilateral triangle, centered at [0, 0]
   const h = 0.75; // Total height of the base triangle
   const w = h * (Math.sqrt(3) / 2); // Half-width

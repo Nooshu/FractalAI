@@ -17,6 +17,7 @@ vi.mock('../../static/js/fractals/utils.js', () => ({
   isLineBasedFractal: vi.fn(() => false),
 }));
 
+import { hideLoadingBar } from '../../static/js/ui/loading-bar.js';
 import { RenderingEngine } from '../../static/js/rendering/engine.js';
 import { ProgressiveRenderer } from '../../static/js/rendering/progressive.js';
 import { Renderer } from '../../static/js/rendering/renderer.js';
@@ -200,7 +201,7 @@ describe('RenderingEngine', () => {
     engine = new RenderingEngine(getters, setters, frameCache);
   });
 
-  it('schedules a render via scheduleRender()', () => {
+  it('schedules a render via scheduleRender()', async () => {
     const renderSpy = vi.spyOn(engine, 'renderFractalProgressive').mockImplementation(() => {});
 
     // For this test, invoke the scheduled callback immediately
@@ -211,10 +212,37 @@ describe('RenderingEngine', () => {
     };
 
     engine.scheduleRender();
+    await Promise.resolve();
+    await Promise.resolve();
 
     expect(renderSpy).toHaveBeenCalled();
 
     global.requestAnimationFrame = originalRaf;
+  });
+
+  it('does not cancel a newer WebGPU render when an older preview fails', async () => {
+    let rejectFirst;
+    const firstRender = new Promise((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+    const renderer = {
+      render: vi.fn().mockReturnValueOnce(firstRender).mockReturnValue(Promise.resolve()),
+      getLastGpuTimeMs: () => null,
+    };
+    engine.getAdaptiveQualityManager = () => null;
+    const params = getters.getParams();
+    const canvas = { width: 10, height: 10 };
+
+    engine._renderWebGPUProgressive(renderer, 'mandelbrot', params, canvas, 20);
+    engine._renderWebGPUProgressive(renderer, 'mandelbrot', params, canvas, 20);
+    setters.setIsProgressiveRendering.mockClear();
+    hideLoadingBar.mockClear();
+
+    rejectFirst(new Error('stale preview'));
+    await Promise.resolve();
+
+    expect(setters.setIsProgressiveRendering).not.toHaveBeenCalledWith(false);
+    expect(hideLoadingBar).not.toHaveBeenCalled();
   });
 
   it('can start and stop animation loop', () => {

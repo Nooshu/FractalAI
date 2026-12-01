@@ -11,19 +11,19 @@ Instructions for AI coding agents working in application source. Repo-wide stand
 
 ## Module layout
 
-| Directory | Role |
-| --- | --- |
-| `core/` | App state, config, init, lifecycle, logging, DOM cache |
-| `rendering/` | WebGL/regl engine, tiles, adaptive quality, GPU timers, context loss |
-| `fractals/` | Loader, config, utils; implementations in `fractals/2d/` |
-| `fractals/2d/families/` | Family chunk modules for code splitting |
-| `ui/` | Controls, panels, presets, discovery UI |
-| `input/` | Pan, zoom, touch, keyboard |
-| `discovery/` | ML scoring, favorites, "Surprise Me" |
-| `sharing/` | URL encode/decode, share state |
-| `export/` | Screenshot metadata, video encoding |
-| `workers/` | Worker pool, tile protocol, feature detection |
-| `performance/` | FPS, benchmarks, instrumentation, long-task detection |
+| Directory               | Role                                                                 |
+| ----------------------- | -------------------------------------------------------------------- |
+| `core/`                 | App state, config, init, lifecycle, logging, DOM cache               |
+| `rendering/`            | WebGL/regl engine, tiles, adaptive quality, GPU timers, context loss |
+| `fractals/`             | Loader, config, utils; implementations in `fractals/2d/`             |
+| `fractals/2d/families/` | Family chunk modules for code splitting                              |
+| `ui/`                   | Controls, panels, presets, discovery UI                              |
+| `input/`                | Pan, zoom, touch, keyboard                                           |
+| `discovery/`            | ML scoring, favorites, "Surprise Me"                                 |
+| `sharing/`              | URL encode/decode, share state                                       |
+| `export/`               | Screenshot metadata, video encoding                                  |
+| `workers/`              | Worker pool, tile protocol, feature detection                        |
+| `performance/`          | FPS, benchmarks, instrumentation, long-task detection                |
 
 Styles live in `static/css/styles.css` (not under `static/js/`).
 
@@ -31,7 +31,7 @@ Styles live in `static/css/styles.css` (not under `static/js/`).
 
 - **ESM only** — `import` / `export`; never `require()` or CommonJS.
 - **Naming** — lowercase files with hyphens (`my-fractal.js`).
-- **Comments** — explain *why*; JSDoc for public APIs.
+- **Comments** — explain _why_; JSDoc for public APIs.
 - **Small diffs** — match surrounding patterns; avoid drive-by refactors.
 
 ## Performance (critical)
@@ -65,7 +65,9 @@ See [../../CONTRIBUTING.md](../../CONTRIBUTING.md) for full fractal guidelines.
 Key modules: `rendering/engine.js`, `rendering/canvas-renderer.js`, `rendering/tile-renderer.js`.
 
 - WebGL capability detection: `rendering/webgl-capabilities.js`
-- Experimental backends (WebGPU, compute): behind flags in `core/config.js`; default off
+- Backend order: WebGPU compute, then the WebGL2 / regl shader, then WASM SIMD geometry in a worker, then the JavaScript generator. `CONFIG.features.webgpu` and `CONFIG.features.wasmSimd` default on. `computeShaders` stays off.
+- WASM lives in `wasm/` (`wasm32-unknown-unknown`, `+simd128`). Rebuild with `npm run build:wasm` after `rustup target add wasm32-unknown-unknown`. The app loads `wasm/pkg/` and keeps the JavaScript generators when that module fails.
+- `CONFIG.features.sharedArrayBuffer` is set at startup only when `crossOriginIsolated` is true.
 - Context loss: `rendering/context-loss-handler.js` — preserve recovery behavior when editing GL resources
 
 After rendering changes, run unit tests **and** `npm run test:visual`.
@@ -78,9 +80,9 @@ After rendering changes, run unit tests **and** `npm run test:visual`.
 
 ## Verification
 
-| Change type | Command |
-| --- | --- |
-| Logic / modules | `npm run test:unit` |
-| Build / imports / Vite | `npm run build` |
+| Change type            | Command               |
+| ---------------------- | --------------------- |
+| Logic / modules        | `npm run test:unit`   |
+| Build / imports / Vite | `npm run build`       |
 | Rendering / appearance | `npm run test:visual` |
-| JS style | `npm run lint` |
+| JS style               | `npm run lint`        |

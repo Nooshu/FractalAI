@@ -32,7 +32,7 @@
   Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
-  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   Accept-Ranges: bytes
   Timing-Allow-Origin: *
@@ -95,6 +95,14 @@
   Cache-Control: public, max-age=31536000, immutable
   Cross-Origin-Resource-Policy: cross-origin
   Accept-Ranges: bytes
+
+# Wasm modules. COEP require-corp needs a resource policy, and browsers
+# only compile a response advertised as application/wasm via streaming.
+/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=31536000, must-revalidate
+  Cross-Origin-Resource-Policy: cross-origin
+  X-Content-Type-Options: nosniff
 
 # Web manifest and other JSON files
 /*.json

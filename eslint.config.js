@@ -38,6 +38,8 @@ export default [
         GPUTextureUsage: 'readonly',
         GPUShaderStage: 'readonly',
         GPUBufferUsage: 'readonly',
+        GPUMapMode: 'readonly',
+        crossOriginIsolated: 'readonly',
         btoa: 'readonly',
         atob: 'readonly',
         requestIdleCallback: 'readonly',
@@ -128,6 +130,8 @@ export default [
       'vite.config.js',
       'public/sw.js', // Service worker has its own globals
       'scripts/generate-presets-manifest.js', // Node.js script
+      'wasm/pkg/',
+      'wasm/target/',
     ],
   },
 ];

@@ -342,21 +342,29 @@ These features are enabled by default and will automatically activate when brows
 - **What it does**: Provides accurate GPU timing measurements for performance profiling and adaptive quality management
 - **Auto-enabled when**: Timer query extension is detected (falls back to CPU timing if unavailable)
 
-### Behind Feature Flags (Disabled by Default)
+### Behind Feature Flags
 
-These features are implemented but disabled by default. Enable them by setting the flag to `true` in `static/js/core/config.js`:
+WebGPU and WebAssembly SIMD are on by default. The other flags in this section stay off until you set them in `static/js/core/config.js`.
 
-#### 🔬 **WebGPU** (`webgpu: false`)
+Rendering order for a frame:
+
+1. WebGPU compute, for fractal types whose formula is per pixel and already ported.
+2. The existing WebGL2 / regl shader when WebGPU is missing or the type is not ported.
+3. A WASM SIMD worker for CPU geometry (Koch, dragons, L-systems, trees), with the JavaScript generator as the fallback.
+4. regl draws the vertex buffer either geometry path produces.
+
+`WEBGL_compute_shader` stays off. It is not a shipping extension.
+
+#### ✅ **WebGPU** (`webgpu: true`)
 
 - **Location**: `static/js/core/config.js` → `CONFIG.features.webgpu`
-- **Implementation**: `static/js/rendering/webgpu-renderer.js`
+- **Implementation**: `static/js/rendering/webgpu-renderer.js`, `static/js/rendering/webgpu-fractals.js`
 - **Browser Requirements**:
   - `navigator.gpu` available
-  - Chrome 113+, Edge 113+, Firefox 110+ (experimental)
-  - Requires secure context (HTTPS or localhost)
-- **What it does**: Uses WebGPU compute shaders for fractal computation, providing better GPU utilization than WebGL
-- **Enable when**: WebGPU is stable in your target browsers
-- **Status**: Experimental, may have compatibility issues
+  - Chrome 113+, Edge 113+, Firefox 141+, Safari 26+
+  - Requires a secure context (HTTPS or localhost)
+- **What it does**: Runs per-pixel fractals in a WebGPU compute shader, then draws the result. Deep zooms of the Mandelbrot set use a double-precision reference orbit computed in JavaScript and a single-precision perturbation in the shader. The engine ramps iteration counts during pan and zoom, and reuses one uniform buffer for every frame.
+- **Fallback**: Types that are not in the WebGPU set, and browsers without WebGPU, use the regl / luma.gl path.
 
 #### 🔬 **WebGL Compute Shaders** (`computeShaders: false`)
 
@@ -403,16 +411,22 @@ These features are implemented but disabled by default. Enable them by setting t
 - **Status**: ✅ Implemented - Uses WebCodecs when available, MediaRecorder as fallback
 - **Usage**: Click the "Export Video" button in the top action bar, enter duration (1-30 seconds), and the video will be recorded and downloaded
 
-#### 🔬 **WebAssembly SIMD** (`wasmSimd: false`)
+#### ✅ **WebAssembly SIMD** (`wasmSimd: true`)
 
 - **Location**: `static/js/core/config.js` → `CONFIG.features.wasmSimd`
-- **Implementation**: `static/js/workers/wasm-simd-utils.js`
+- **Implementation**: `wasm/` (Rust), `static/js/fractals/geometry/polyline-cache.js`, `static/js/workers/wasm-simd-utils.js`
 - **Browser Requirements**:
-  - WebAssembly SIMD proposal support
+  - WebAssembly SIMD (`+simd128`)
   - Chrome 91+, Firefox 89+, Safari 16.4+, Edge 91+
-- **What it does**: Uses SIMD instructions in WebAssembly for faster CPU-based fractal computation fallback
-- **Enable when**: You need CPU fallback rendering and browser supports SIMD
-- **Status**: Structure implemented, requires WASM module compilation
+- **What it does**: Builds Koch, dragon, L-system, and tree vertex buffers in a WASM worker. The same module can compute a Mandelbrot tile on the CPU. If the module fails to compile, the existing JavaScript generators still draw the fractal.
+- **SharedArrayBuffer**: Turned on at startup only when `crossOriginIsolated` is true, so workers can write the polyline into shared memory. Dev and preview send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Production HTML in `_headers` does the same, and `script-src` includes `'wasm-unsafe-eval'`.
+- **Rebuild the module** (the compiled package in `wasm/pkg/` is what the app loads):
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+npm run build:wasm
+```
 
 ### Worker Configuration
 
@@ -437,7 +451,7 @@ To modify feature flags, edit `static/js/core/config.js`:
 export const CONFIG = {
   features: {
     // Enable an experimental feature
-    webgpu: true, // Change from false to true
+    webgpu: true, // Already the default; set false to force WebGL
 
     // Disable a default feature
     multiResolution: false, // Change from true to false

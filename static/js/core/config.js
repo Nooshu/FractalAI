@@ -131,8 +131,8 @@ export const CONFIG = {
     offscreenCanvas: true,
     // WebCodecs API for video export
     webCodecs: false,
-    // WebAssembly SIMD for CPU fallback
-    wasmSimd: false,
+    // WebAssembly SIMD for CPU geometry and the CPU tile fallback
+    wasmSimd: true,
     // Occlusion queries for tile-based rendering (WebGL2 only)
     occlusionQueries: true,
     // Adaptive quality based on frame time
