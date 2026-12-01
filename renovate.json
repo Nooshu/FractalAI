@@ -82,9 +82,11 @@
 	"separateMinorPatch": true,
 	"separateMajorMinor": true,
 	"ignoreDeps": [],
-	"dependencyDashboard": true,
-	"dependencyDashboardTitle": "Renovate Dependency Dashboard",
-	"dependencyDashboardFooter": "### Manual actions\n\n- [ ] <!-- manual-run --> Check this box to trigger a request for Renovate to run again on this repository\n",
+	"dependencyDashboard": {
+		"enabled": true,
+		"title": "Renovate Dependency Dashboard",
+		"footer": "### Manual actions\n\n- [ ] <!-- manual-run --> Check this box to trigger a request for Renovate to run again on this repository\n"
+	},
 	"vulnerabilityAlerts": {
 		"enabled": true,
 		"labels": ["security", "dependencies"],
