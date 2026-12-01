@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 dist/
+wasm/target/
 
 # Test results and screenshots
 # Note: Baseline snapshots in tests/visual/**/*-snapshots/ should be committed
