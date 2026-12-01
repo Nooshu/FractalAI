@@ -196,7 +196,7 @@ npx wrangler pages deploy dist --project-name fractal-ai --branch main
 #### Configuration files
 
 - `wrangler.toml` — Pages project name and `./dist` output
-- `_headers` — response headers (copied into `dist/` during build)
+- `_headers` — response headers (copied into `dist/` during build), including `Strict-Transport-Security: max-age=31536000; includeSubDomains` (one year) on every response
 - `_redirects` — www → apex redirect (copied into `dist/` during build)
 - `_routes.json` — SPA routing for Pages (copied into `dist/` during build)
 

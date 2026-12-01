@@ -1,9 +1,15 @@
+# One year. Sent on every response, including `/`, which does not match `/*.html`.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
 # Root path and index.html - preload critical resources
 /
   Link: <https://en.wikipedia.org>; rel=dns-prefetch
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
 
 /index.html
   Link: <https://en.wikipedia.org>; rel=dns-prefetch
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
 
 # Service Worker - never cache (critical for updates)
 # Must be before /*.js rule to take precedence
@@ -33,7 +39,7 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:
-  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
   Accept-Ranges: bytes
   Timing-Allow-Origin: *
 
@@ -54,7 +60,7 @@
   Cross-Origin-Resource-Policy: cross-origin
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
-  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
   Accept-Ranges: bytes
   Vary: Accept-Encoding
   Timing-Allow-Origin: *
